@@ -1,0 +1,1775 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:collection/collection.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:im_sdk_plugin/im_sdk_plugin.dart';
+import 'package:im_uikit_plugin/base_widgets/im_uikit_callback.dart';
+import 'package:im_uikit_plugin/business_logic/life_cycle/chat_life_cycle.dart';
+import 'package:im_uikit_plugin/business_logic/separate_models/ui_chat_model_tools.dart';
+import 'package:im_uikit_plugin/business_logic/view_models/ui_chat_global_model.dart';
+import 'package:im_uikit_plugin/business_logic/view_models/ui_conversation_view_model.dart';
+import 'package:im_uikit_plugin/business_logic/view_models/ui_self_info_view_model.dart';
+import 'package:im_uikit_plugin/data_services/core/core_services_implements.dart';
+import 'package:im_uikit_plugin/data_services/friendship/friendship_services.dart';
+import 'package:im_uikit_plugin/data_services/group/group_services.dart';
+import 'package:im_uikit_plugin/data_services/message/message_services.dart';
+import 'package:im_uikit_plugin/data_services/services_locatar.dart';
+import 'package:im_uikit_plugin/ui/constants/history_message_constant.dart';
+import 'package:im_uikit_plugin/ui/utils/common_utils.dart';
+import 'package:im_uikit_plugin/ui/utils/platform.dart';
+import 'package:im_uikit_plugin/ui/views/im_uikit_chat/im_uikit_chat_config.dart';
+import 'package:im_uikit_plugin/ui/widgets/link_preview/models/link_preview_content.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:tencent_chat_i18n_tool/tencent_chat_i18n_tool.dart';
+import 'package:uuid/uuid.dart';
+
+enum LoadDirection { previous, latest }
+
+class UiChatSeparateViewModel extends ChangeNotifier {
+  final FriendshipServices _friendshipServices =
+      serviceLocator<FriendshipServices>();
+  final MessageService _messageService = serviceLocator<MessageService>();
+  final GroupServices _groupServices = serviceLocator<GroupServices>();
+  final UiChatGlobalModel globalModel = serviceLocator<UiChatGlobalModel>();
+  final UiChatModelTools tools = serviceLocator<UiChatModelTools>();
+  final UiSelfInfoViewModel selfModel = serviceLocator<UiSelfInfoViewModel>();
+  final UiConversationViewModel conversationViewModel =
+      serviceLocator<UiConversationViewModel>();
+  final _uuid = const Uuid();
+
+  ChatLifeCycle? lifeCycle;
+  int _totalUnreadCount = 0;
+  bool _isMultiSelect = false;
+  bool _isInit = false;
+  String conversationID = "";
+  ConvType? conversationType;
+  bool haveMoreData = false;
+  bool haveMoreLatestData = false;
+  String _currentPlayedMsgId = "";
+  GroupReceiptAllowType? _groupType;
+
+  // List<ImMessage> _multiSelectedMessageList = [];
+  Map<String, bool> _selectedPositions = {};
+  ImMessage? _repliedMessage;
+  String _jumpMsgID = "";
+  bool _isGroupExist = true;
+  bool _isNotAMember = false;
+  bool showC2cMessageEditStatus = true;
+  ImUikitChatConfig chatConfig = const ImUikitChatConfig();
+  ValueChanged<String>? setInputField;
+  String? Function(ImMessage message)? abstractMessageBuilder;
+  Function(String userID, TapDownDetails tapDetails)? onTapAvatar;
+  ImGroupMemberFullInfo? _currentChatUserInfo;
+  ImGroupInfo? _groupInfo;
+  String groupMemberListSeq = "0";
+  List<ImGroupMemberFullInfo?>? groupMemberList = [];
+  ImGroupMemberFullInfo? selfMemberInfo;
+  double atPositionX = 0.0;
+  double atPositionY = 0.0;
+  int _activeAtIndex = -1;
+  List<ImGroupMemberFullInfo?> _showAtMemberList = [];
+  Map<String, String> _groupUserShowName = {};
+  String? _groupID;
+
+  Map<String, String> get groupUserShowName => _groupUserShowName;
+
+  // value 的 bool 值表示是否已经延迟显示过发送进度
+  final Map<String, bool> _sendingMessageIDMap = {};
+  Map<String, ImMessage> _readReceiptMap = {};
+
+  set groupUserShowName(Map<String, String> value) {
+    _groupUserShowName = value;
+    _notify();
+  }
+
+  int get activeAtIndex => _activeAtIndex;
+
+  set activeAtIndex(int value) {
+    _activeAtIndex = value;
+    _notify();
+  }
+
+  List<ImGroupMemberFullInfo?> get showAtMemberList => _showAtMemberList;
+
+  set showAtMemberList(List<ImGroupMemberFullInfo?> value) {
+    _showAtMemberList = value;
+    _notify();
+  }
+
+  ImGroupInfo? get groupInfo => _groupInfo;
+
+  set groupInfo(ImGroupInfo? value) {
+    _groupInfo = value;
+    _notify();
+  }
+
+  int get totalUnreadCount => _totalUnreadCount;
+
+  set totalUnreadCount(int value) {
+    _totalUnreadCount = value;
+    _notify();
+  }
+
+  bool get isMultiSelect => _isMultiSelect;
+
+  set isMultiSelect(bool value) {
+    _isMultiSelect = value;
+    _notify();
+  }
+
+  String get currentPlayedMsgId => _currentPlayedMsgId;
+
+  set currentPlayedMsgId(String value) {
+    _currentPlayedMsgId = value;
+    _notify();
+  }
+
+  GroupReceiptAllowType? get groupType => _groupType;
+
+  set groupType(GroupReceiptAllowType? value) {
+    _groupType = value;
+    _notify();
+  }
+
+  List<ImMessage> getSelectedMessageList() {
+    List<ImMessage> selectList = [];
+    if (_selectedPositions.isEmpty) {
+      return selectList;
+    }
+
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    for (var ImMessage in currentHistoryMsgList) {
+      if (_selectedPositions.containsKey(ImMessage.msgID) &&
+          _selectedPositions[ImMessage.msgID]!) {
+        selectList.add(ImMessage);
+      }
+    }
+
+    return selectList.reversed.toList();
+  }
+
+  List<String> getSelectedMessageIDList() {
+    List<String> selectList = [];
+    if (_selectedPositions.isEmpty) {
+      return selectList;
+    }
+
+    for (String msgID in _selectedPositions.keys) {
+      if (_selectedPositions[msgID]!) {
+        selectList.add(msgID);
+      }
+    }
+
+    return selectList;
+  }
+
+  ImMessage? get repliedMessage => _repliedMessage;
+
+  set repliedMessage(ImMessage? value) {
+    _repliedMessage = value;
+    _notify();
+  }
+
+  String get jumpMsgID => _jumpMsgID;
+
+  set jumpMsgID(String value) {
+    _jumpMsgID = value;
+    _notify();
+  }
+
+  bool get isGroupExist => _isGroupExist;
+
+  set isGroupExist(bool value) {
+    _isGroupExist = value;
+    _notify();
+  }
+
+  bool get isNotAMember => _isNotAMember;
+
+  set isNotAMember(bool value) {
+    _isNotAMember = value;
+    _notify();
+  }
+
+  ImGroupMemberFullInfo? get currentChatUserInfo => _currentChatUserInfo;
+
+  set currentChatUserInfo(ImGroupMemberFullInfo? value) {
+    _currentChatUserInfo = value;
+    _notify();
+  }
+
+  setLoadingMessageMap(String conversationID, ImMessage messageInfo) {
+    if (PlatformUtils().isWeb) {
+      if (globalModel.loadingMessage[conversationID] != null &&
+          globalModel.loadingMessage[conversationID]!.isNotEmpty) {
+        globalModel.loadingMessage[conversationID]!.add(messageInfo);
+      } else {
+        globalModel.loadingMessage[conversationID] = <ImMessage>[messageInfo];
+      }
+    }
+  }
+
+  void getUserShowName(List<String> userIDs) async {
+    final List<String> filteredList = userIDs
+        .where((element) => !_groupUserShowName.containsKey(element))
+        .toList();
+    for (final element in filteredList) {
+      _groupUserShowName[element] = element;
+    }
+
+    final String groupID = CommonUtils.checkString(_groupID) ?? conversationID;
+
+    if (filteredList.isNotEmpty) {
+      final res = await ImSDKPlugin.imManager
+          .getGroupManager()
+          .getGroupMembersInfo(groupID: groupID, memberList: filteredList);
+      if (res.code == 0 && res.data != null) {
+        final data = res.data;
+        for (final userInfo in data!) {
+          final showName =
+              CommonUtils.checkString(userInfo.nameCard) ??
+              CommonUtils.checkString(userInfo.nickName) ??
+              CommonUtils.checkString(userInfo.userID);
+          if (CommonUtils.checkString(showName) != null) {
+            _groupUserShowName[userInfo.userID] = showName ?? userInfo.userID;
+          }
+        }
+        if (data.isNotEmpty) {
+          _notify();
+        }
+      }
+    }
+  }
+
+  void initForEachConversation(
+    ConvType convType,
+    String convID,
+    ValueChanged<String>? onChangeInputField, {
+    String? groupID,
+    List<ImGroupMemberFullInfo?>? preGroupMemberList,
+  }) async {
+    if (_isInit) {
+      return;
+    }
+    setInputField = onChangeInputField;
+    conversationType = convType;
+    conversationID = convID;
+
+    _groupType = null;
+    isGroupExist = true;
+    _groupInfo = null;
+    groupMemberList = null;
+    selfMemberInfo = null;
+
+    globalModel.setCurrentConversation(
+      CurrentConversation(conversationID, conversationType ?? ConvType.c2c),
+    );
+    globalModel.lifeCycle = lifeCycle;
+    globalModel.setMessageListPosition(
+      conversationID,
+      HistoryMessagePosition.bottom,
+    );
+    globalModel.setChatConfig(chatConfig);
+    globalModel.clearReceivedNewMessageCount();
+
+    if (conversationType == ConvType.group) {
+      _groupID = groupID;
+      _notify();
+      Future.delayed(const Duration(milliseconds: 10), () async {
+        globalModel.refreshGroupApplicationList();
+        loadGroupInfo(groupID ?? convID);
+        if (preGroupMemberList != null) {
+          groupMemberList = preGroupMemberList;
+          selfMemberInfo = preGroupMemberList.firstWhereOrNull(
+            (e) => e?.userID == selfModel.loginInfo?.userId,
+          );
+        } else {
+          await loadSelfMemberInfo(groupID: groupID ?? convID);
+          loadGroupMemberList(groupID: groupID ?? convID);
+        }
+        if (selfMemberInfo == null) {
+          await loadSelfMemberInfo(groupID: groupID ?? convID);
+        }
+      });
+    } else {
+      Future.delayed(const Duration(milliseconds: 10), () async {
+        final List<ImFriendInfoResult>? friendRes = await _friendshipServices
+            .getFriendsInfo(userIDList: [convID]);
+        if (friendRes != null && friendRes.isNotEmpty) {
+          final ImFriendInfoResult friendInfoResult = friendRes[0];
+          currentChatUserInfo = ImGroupMemberFullInfo(
+            userID: convID,
+            faceUrl: friendInfoResult.friendInfo?.userProfile?.faceUrl,
+            nickName: friendInfoResult.friendInfo?.userProfile?.nickName,
+            friendRemark: friendInfoResult.friendInfo?.remark,
+          );
+        } else {
+          final List<ImUserFullInfo>? userRes = await _friendshipServices
+              .getUsersInfo(userIDList: [convID]);
+          if (userRes != null && userRes.isNotEmpty) {
+            final ImUserFullInfo userFullInfo = userRes[0];
+            currentChatUserInfo = ImGroupMemberFullInfo(
+              userID: convID,
+              faceUrl: userFullInfo.faceUrl,
+              nickName: userFullInfo.nickName,
+            );
+          }
+        }
+        _notify();
+      });
+    }
+
+    _isInit = true;
+    Future.delayed(const Duration(milliseconds: 300), () {
+      markMessageAsRead();
+    });
+  }
+
+  Future<bool> loadListForSpecificMessage({required int seq}) async {
+    List<ImMessage> msgList = [];
+    bool tempHaveMoreData = false;
+
+    final previousResponse = await _messageService
+        .getHistoryMessageListWithComplete(
+          count: 20,
+          getType: HistoryMsgGetType.cloudOlder,
+          userID: conversationType == ConvType.c2c ? conversationID : null,
+          groupID: conversationType == ConvType.group ? conversationID : null,
+          lastMsgSeq: max(seq, 0),
+        );
+    msgList = previousResponse?.messageList ?? [];
+    tempHaveMoreData = !(previousResponse?.isFinished ?? false);
+    haveMoreLatestData = true;
+    globalModel.setMessageListPosition(
+      conversationID,
+      HistoryMessagePosition.notShowLatest,
+    );
+
+    msgList = await lifeCycle?.didGetHistoricalMessageList(msgList) ?? msgList;
+    msgList.insert(
+      msgList.length - 1,
+      ImMessage(
+        userID: '',
+        isSelf: false,
+        elemType: 101,
+        msgID: msgList[0].msgID,
+        seq: msgList[0].seq,
+        timestamp: 9999,
+      ),
+    );
+    globalModel.setMessageList(
+      conversationID,
+      msgList,
+      needResetNewMessageCount: false,
+    );
+
+    if (chatConfig.isShowReadingStatus) {
+      _getMsgReadReceipt(msgList);
+    }
+
+    haveMoreData = tempHaveMoreData;
+    return haveMoreData;
+  }
+
+  // 加载聊天记录
+  Future<bool> loadChatRecord({
+    HistoryMsgGetType? getType,
+    int lastMsgSeq = -1,
+    required int count,
+    String? lastMsgID,
+    LoadDirection direction = LoadDirection.previous,
+  }) async {
+    try {
+      bool tempHaveMoreData = false;
+      // 根据加载方向设置是否还能继续加载更多消息
+      direction == LoadDirection.latest
+          ? haveMoreLatestData = false
+          : tempHaveMoreData = false;
+
+      // 获取当前聊天对话的历史消息列表
+      final currentRecordList = globalModel.messageListMap[conversationID];
+
+      // 调用MessageService获取聊天记录
+      final response = await _messageService.getHistoryMessageListWithComplete(
+        count: count,
+        getType:
+            getType ??
+            (direction == LoadDirection.previous
+                ? HistoryMsgGetType.cloudOlder
+                : HistoryMsgGetType.cloudNewer),
+        userID: conversationType == ConvType.c2c ? conversationID : null,
+        groupID: conversationType == ConvType.group ? conversationID : null,
+        lastMsgID: lastMsgID,
+        lastMsgSeq: lastMsgSeq,
+      );
+
+      if (response == null) {
+        return false;
+      }
+
+      // 根据加载方向更新是否还能继续加载更多消息
+      if (direction == LoadDirection.latest) {
+        haveMoreLatestData = !response.isFinished;
+      } else {
+        tempHaveMoreData = !response.isFinished;
+      }
+
+      _notify();
+
+      // 根据lastMsgID判断是否为分页加载
+      if (lastMsgID != null && currentRecordList != null) {
+        List<ImMessage> messageList = response.messageList;
+        List<ImMessage> newList = [];
+
+        // 根据加载方向拼接消息列表
+        if (direction == LoadDirection.latest) {
+          globalModel.receivedNewMessageCount =
+              globalModel.receivedNewMessageCount + messageList.length;
+          messageList = messageList.reversed.toList();
+          newList = _combineMessageList(messageList, currentRecordList);
+        } else {
+          newList = _combineMessageList(currentRecordList, messageList);
+        }
+
+        // 处理新获取的消息列表后回调
+        final List<ImMessage> msgList =
+            await lifeCycle?.didGetHistoricalMessageList(newList) ?? newList;
+
+        // 更新聊天记录到全局model
+        globalModel.setMessageList(
+          conversationID,
+          msgList,
+          needResetNewMessageCount: false,
+        );
+      } else {
+        // 处理新获取的消息列表后回调
+        List<ImMessage> receivedList =
+            await lifeCycle?.didGetHistoricalMessageList(
+              response.messageList,
+            ) ??
+            response.messageList;
+        globalModel.loadingMessage.remove(conversationID);
+
+        // 更新聊天记录到全局model
+        globalModel.setMessageList(
+          conversationID,
+          receivedList,
+          needResetNewMessageCount: false,
+        );
+      }
+
+      // 获取已读未读状态
+      if (chatConfig.isShowReadingStatus && response.messageList.isNotEmpty) {
+        _getMsgReadReceipt(response.messageList);
+      }
+
+      // 根据加载方向更新是否还能继续加载更多消息
+      if (direction == LoadDirection.latest && !haveMoreLatestData) {
+        globalModel.setMessageListPosition(
+          conversationID,
+          HistoryMessagePosition.inTwoScreen,
+        );
+      }
+      _notify();
+
+      haveMoreData = tempHaveMoreData;
+      return haveMoreData;
+    } catch (e) {
+      // ignore: avoid_print
+      Logger.info('loadChatRecord error: $e');
+      return false;
+    }
+  }
+
+  // 拼接聊天记录
+  List<ImMessage> _combineMessageList(
+    List<ImMessage> first,
+    List<ImMessage> second,
+  ) {
+    return [...first, ...second];
+  }
+
+  Future<bool> loadDataFromController({int? count}) {
+    return loadChatRecord(
+      count: count ?? HistoryMessageDartConstant.getCount, //20
+    );
+  }
+
+  Future<ImValueCallback<List<ImMessageReceipt>>> getMessageReadReceipts(
+    List<String> messageIDList,
+  ) {
+    return _messageService.getMessageReadReceipts(messageIDList: messageIDList);
+  }
+
+  _getMsgReadReceipt(List<ImMessage> message) async {
+    final msgID = message
+        .where(
+          (e) =>
+              (e.isSelf ?? true) &&
+              (e.needReadReceipt ?? false) &&
+              (e.status == MessageStatus.sendSuccess.value),
+        )
+        .map((e) => e.msgID ?? '')
+        .toList();
+    if (msgID.isNotEmpty) {
+      final res = await getMessageReadReceipts(msgID);
+      if (res.code == 0) {
+        final receiptList = res.data;
+        if (receiptList != null) {
+          for (var item in receiptList) {
+            globalModel.messageReadReceiptMap[item.msgID!] = item;
+          }
+        }
+      }
+      _notify();
+    }
+  }
+
+  translateText(ImMessage message) async {
+    final String originText = message.textElem?.text ?? "";
+    final String deviceLocale = TIM_getCurrentDeviceLocale();
+    final String targetMessage = deviceLocale.split("-")[0];
+    final translatedText = await _messageService.translateText(
+      originText,
+      targetMessage,
+    );
+
+    final LocalCustomDataModel localCustomData = LocalCustomDataModel.fromMap(
+      json.decode(CommonUtils.checkString(message.localCustomData) ?? "{}"),
+    );
+    localCustomData.translatedText = translatedText;
+    message.localCustomData = json.encode(localCustomData.toMap());
+    globalModel.onMessageModified(message);
+    ImSDKPlugin.imManager.getMessageManager().setLocalCustomData(
+      msgID: message.msgID!,
+      localCustomData: message.localCustomData ?? "",
+    );
+  }
+
+  addToMessageReadReceiptList(ImMessage message) {
+    if (chatConfig.isShowReadingStatus) {
+      if (message.msgID != null) {
+        _readReceiptMap[message.msgID!] = message;
+      }
+
+      Future.delayed(const Duration(milliseconds: 200), () {
+        _setMsgReadReceipt(_readReceiptMap.values.toList());
+      });
+    }
+  }
+
+  _setMsgReadReceipt(List<ImMessage> messageList) async {
+    final msgIDList = List<String>.empty(growable: true);
+    for (var item in messageList) {
+      final isSelf = item.isSelf ?? true;
+      final needReadReceipt = item.needReadReceipt ?? false;
+      final isRead = item.isRead ?? false;
+      if (!isRead && !isSelf && needReadReceipt && item.msgID != null) {
+        msgIDList.add(item.msgID!);
+        item.needReadReceipt = false;
+      }
+    }
+    if (msgIDList.isNotEmpty) {
+      sendMessageReadReceipts(msgIDList);
+    }
+  }
+
+  sendMessageReadReceipts(List<String> messageIDList) async {
+    final res = await _messageService.sendMessageReadReceipts(
+      messageIDList: messageIDList,
+    );
+    return res;
+  }
+
+  markMessageAsRead() async {
+    if (conversationType == ConvType.c2c) {
+      return _messageService.markC2CMessageAsRead(userID: conversationID);
+    }
+
+    final res = await _messageService.markGroupMessageAsRead(
+      groupID: conversationID,
+    );
+    if (res.code == 10015) {
+      isGroupExist = false;
+    }
+  }
+
+  Future<void> loadSelfMemberInfo({required String groupID}) async {
+    ImValueCallback<List<ImGroupMemberFullInfo>> getGroupMembersInfoRes =
+        await ImSDKPlugin.imManager.getGroupManager().getGroupMembersInfo(
+          groupID: groupID,
+          memberList: [selfModel.loginInfo?.userId ?? ""],
+        );
+    if (getGroupMembersInfoRes.code == 0) {
+      final userList = getGroupMembersInfoRes.data;
+      selfMemberInfo = userList?.firstWhereOrNull(
+        (e) => e.userID == selfModel.loginInfo?.userId,
+      );
+      _notify();
+    }
+    return;
+  }
+
+  Future<void> loadGroupMemberList({
+    required String groupID,
+    int count = 100,
+    String? seq,
+  }) async {
+    final String? nextSeq = await _loadGroupMemberListFunction(
+      groupID: groupID,
+      seq: seq,
+      count: count,
+    );
+    if (nextSeq != null && nextSeq != "0" && nextSeq != "") {
+      return await loadGroupMemberList(
+        groupID: groupID,
+        count: count,
+        seq: nextSeq,
+      );
+    } else {
+      selfMemberInfo = groupMemberList?.firstWhereOrNull(
+        (e) => e?.userID == selfModel.loginInfo?.userId,
+      );
+      _notify();
+    }
+  }
+
+  void processGroupMemberListEnter({
+    required String groupID,
+    required List<ImGroupMemberInfo> memberList,
+  }) async {
+    final List<ImGroupMemberFullInfo> fullInfoList = memberList
+        .where((member) => member.userID != null)
+        .map((member) {
+          return ImGroupMemberFullInfo(
+            userID: member.userID!,
+            nickName: member.nickName,
+            nameCard: member.nameCard,
+            friendRemark: member.friendRemark,
+            faceUrl: member.faceUrl,
+            onlineDevices: member.onlineDevices,
+          );
+        })
+        .toList();
+
+    for (final fullInfo in fullInfoList) {
+      final exists =
+          groupMemberList?.any((e) => e?.userID == fullInfo.userID) ?? false;
+      if (!exists) {
+        groupMemberList = [...?groupMemberList, fullInfo];
+      }
+    }
+  }
+
+  void processGroupMemberListLeave({
+    required String groupID,
+    required List<ImGroupMemberInfo> memberList,
+  }) async {
+    final Set<String?> userIDsToRemove = memberList
+        .map((member) => member.userID)
+        .toSet();
+
+    groupMemberList?.removeWhere(
+      (member) => userIDsToRemove.contains(member?.userID),
+    );
+  }
+
+  void _notify() {
+    try {
+      notifyListeners();
+    } catch (e) {
+      debugPrint(e.toString());
+    }
+  }
+
+  Future<String?> _loadGroupMemberListFunction({
+    required String groupID,
+    int count = 100,
+    String? seq,
+  }) async {
+    if (seq == null || seq == "" || seq == "0") {
+      groupMemberList?.clear();
+    }
+    try {
+      final res = await _groupServices.getGroupMemberList(
+        groupID: groupID,
+        filter: GroupMemberFilterTypeEnum.IM_GROUP_MEMBER_FILTER_ALL,
+        count: count,
+        nextSeq: seq ?? groupMemberListSeq,
+      );
+      final groupMemberListRes = res.data;
+      if (res.code == 0 && groupMemberListRes != null) {
+        final groupMemberListTemp = groupMemberListRes.memberInfoList ?? [];
+        groupMemberList = [...?groupMemberList, ...groupMemberListTemp];
+        groupMemberListSeq = groupMemberListRes.nextSeq ?? "0";
+      } else if (res.code == 10010) {
+        isGroupExist = false;
+      } else if (res.code == 10007) {
+        isNotAMember = true;
+      }
+      return groupMemberListRes?.nextSeq;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  Future<(ImGroupInfo?, GroupReceiptAllowType?)> loadGroupInfo(
+    String groupID,
+  ) async {
+    final groupInfoList = await _groupServices.getGroupsInfo(
+      groupIDList: [groupID],
+    );
+    if (groupInfoList != null && groupInfoList.isNotEmpty) {
+      final groupRes = groupInfoList.first;
+      if (groupRes.resultCode == 0) {
+        _groupInfo = groupRes.groupInfo;
+
+        const groupTypeMap = {
+          "Meeting": GroupReceiptAllowType.meeting,
+          "Public": GroupReceiptAllowType.public,
+          "Work": GroupReceiptAllowType.work,
+        };
+        _groupType = groupTypeMap[groupRes.groupInfo?.groupType];
+
+        _notify();
+        return (_groupInfo, _groupType);
+      }
+    }
+    return (null, null);
+  }
+
+  Future<void> updateMessageFromController({
+    required String msgID,
+    ImMessage? message,
+  }) async {
+    ImMessage? newMessage =
+        message ??
+        await tools.getExistingMessageByID(
+          msgID: msgID,
+          conversationType: conversationType ?? ConvType.c2c,
+          conversationID: conversationID,
+        );
+    if (newMessage != null) {
+      globalModel.onMessageModified(newMessage, conversationID);
+    } else {
+      loadChatRecord(count: HistoryMessageDartConstant.getCount);
+    }
+  }
+
+  Future<ImValueCallback<ImMessageChangeInfo>?> modifyMessage({
+    required ImMessage message,
+  }) async {
+    return _messageService.modifyMessage(message: message);
+  }
+
+  Future<ImValueCallback<ImMessage>> _sendMessage({
+    required String id,
+    required String convID,
+    required ConvType convType,
+    ImMessage? messageInfo,
+    OfflinePushInfo? offlinePushInfo,
+    bool? onlineUserOnly = false,
+    MessagePriority priority = MessagePriority.normal,
+    bool? isExcludedFromUnreadCount,
+    bool? needReadReceipt,
+    String? cloudCustomData,
+    String? localCustomData,
+    bool? isEditStatusMessage = false,
+    bool? isExcludedFromContentModeration,
+  }) async {
+    String receiver = convType == ConvType.c2c ? convID : '';
+    String groupID = convType == ConvType.group ? convID : '';
+    if (convType == ConvType.group && _groupType == null) {
+      await loadGroupInfo(groupID);
+    }
+    if (messageInfo != null) {
+      setLoadingMessageMap(convID, messageInfo);
+    }
+    final sendMsgRes = await _messageService.sendMessage(
+      priority: priority,
+      localCustomData: localCustomData,
+      isExcludedFromUnreadCount: isExcludedFromUnreadCount ?? false,
+      id: id,
+      receiver: receiver,
+      needReadReceipt: needReadReceipt ?? chatConfig.isShowReadingStatus,
+      groupID: groupID,
+      offlinePushInfo: offlinePushInfo,
+      onlineUserOnly: onlineUserOnly ?? false,
+      isExcludedFromContentModeration: isExcludedFromContentModeration ?? false,
+      cloudCustomData:
+          cloudCustomData ??
+          (showC2cMessageEditStatus == true
+              ? json.encode({
+                  "messageFeature": {"needTyping": 1, "version": 1},
+                })
+              : ""),
+    );
+    removeSendingMessageID(id);
+    if (isEditStatusMessage == false &&
+        globalModel.getMessageListPosition(conversationID) !=
+            HistoryMessagePosition.notShowLatest) {
+      globalModel.updateMessage(
+        sendMsgRes,
+        convID,
+        id,
+        convType,
+        groupType,
+        setInputField,
+      );
+    }
+    if (lifeCycle?.messageDidSend != null) {
+      lifeCycle!.messageDidSend(sendMsgRes);
+    }
+
+    return sendMsgRes;
+  }
+
+  List<ImMessage> getOriginMessageList() {
+    return globalModel.messageListMap[conversationID] ?? [];
+  }
+
+  int getConversationUnreadCount() {
+    return globalModel.unreadCountForTongue;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendTextAtMessage({
+    required String text,
+    required String convID,
+    required ConvType convType,
+    required List<String> atUserList,
+  }) async {
+    if (text.isEmpty) {
+      return null;
+    }
+    final textATMessageInfo = await _messageService.createTextAtMessage(
+      text: text,
+      atUserList: atUserList,
+    );
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = textATMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        textATMessageInfo.id!,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        id: textATMessageInfo.id as String,
+        convType: ConvType.group,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          textATMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendCustomMessage({
+    required String data,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    final customMessageInfo = await _messageService.createCustomMessage(
+      data: data,
+    );
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = customMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        customMessageInfo.id!,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        id: customMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          customMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendFaceMessage({
+    required int index,
+    required String data,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    final faceMessageInfo = await _messageService.createFaceMessage(
+      index: index,
+      data: data,
+    );
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = faceMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        faceMessageInfo.id!,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        id: faceMessageInfo.id as String,
+        convType: convType,
+        messageInfo: messageInfoWithSender,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          faceMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendSoundMessage({
+    required String soundPath,
+    required int duration,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    final soundMessageInfo = await _messageService.createSoundMessage(
+      soundPath: soundPath,
+      duration: duration,
+    );
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = soundMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        soundMessageInfo.id!,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        id: soundMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          soundMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendReplyMessage({
+    required String text,
+    required String convID,
+    required ConvType convType,
+    List<String>? atUserIDList,
+  }) async {
+    if (text.isEmpty) {
+      return null;
+    }
+    if (_repliedMessage != null) {
+      ImMsgCreateInfoResult? textMessageInfo = await _messageService
+          .createTextMessage(text: text);
+      if (atUserIDList != null && atUserIDList.isNotEmpty) {
+        textMessageInfo = await _messageService.createTextAtMessage(
+          text: text,
+          atUserList: atUserIDList,
+        );
+      }
+      final ImMessage? messageInfo = textMessageInfo!.messageInfo;
+      final receiver = convType == ConvType.c2c ? convID : '';
+      final groupID = convType == ConvType.group ? convID : '';
+      if (messageInfo != null) {
+        ImMessage messageInfoWithSender = tools.setUserInfoForMessage(
+          messageInfo,
+          textMessageInfo.id!,
+        );
+        messageInfoWithSender.status = MessageStatus.sending.value;
+        addSendingMessageID(messageInfo.id);
+        final hasNickName =
+            _repliedMessage?.nickName != null &&
+            _repliedMessage?.nickName != "";
+        final cloudCustomData = {
+          "messageReply": {
+            "messageID": _repliedMessage!.msgID,
+            "messageAbstract": tools.getMessageAbstract(
+              _repliedMessage!,
+              abstractMessageBuilder,
+            ),
+            "messageSender": hasNickName
+                ? _repliedMessage!.nickName
+                : _repliedMessage?.sender,
+            "messageType": _repliedMessage?.elemType,
+            "version": 1,
+          },
+        };
+        messageInfoWithSender.cloudCustomData = json.encode(cloudCustomData);
+        List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+
+        _repliedMessage = null;
+        final sendMsgRes = await _messageService.sendMessage(
+          cloudCustomData:
+              CommonUtils.checkString(messageInfoWithSender?.cloudCustomData) ??
+              json.encode(cloudCustomData),
+          id: textMessageInfo.id as String,
+          offlinePushInfo: tools.buildMessagePushInfo(
+            messageInfoWithSender,
+            convID,
+            convType,
+          ),
+          needReadReceipt: chatConfig.isShowReadingStatus,
+          groupID: groupID,
+          receiver: receiver,
+        );
+        _notify();
+        globalModel.updateMessage(
+          sendMsgRes,
+          convID,
+          messageInfoWithSender.id ?? "",
+          convType,
+          groupType,
+          setInputField,
+        );
+        if (lifeCycle?.messageDidSend != null) {
+          lifeCycle!.messageDidSend(sendMsgRes);
+        }
+        return sendMsgRes;
+      }
+    }
+    return null;
+  }
+
+  double getFileSize(File file) {
+    int sizeInBytes = file.lengthSync();
+    double sizeInMb = sizeInBytes / (1024 * 1024);
+    return sizeInMb;
+  }
+
+  Future<String> getTempPath() async {
+    final id = _uuid.v4();
+    return getTemporaryDirectory().then((appDocDir) {
+      String filePath = "${appDocDir.path}$id.jpeg";
+      return filePath;
+    });
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendImageMessage({
+    String? imagePath,
+    String? imageName,
+    required String convID,
+    dynamic inputElement,
+    required ConvType convType,
+  }) async {
+    String? image;
+    if ((PlatformUtils().isAndroid || PlatformUtils().isIOS) &&
+        imagePath != null &&
+        imagePath.isNotEmpty) {
+      try {
+        final size = getFileSize(File(imagePath));
+        final format = imagePath
+            .split(".")[imagePath.split(".").length - 1]
+            .toLowerCase();
+        if (size > 20 ||
+            (format != "jpg" && format != "png" && format != "gif")) {
+          final target = await getTempPath();
+          final result = await FlutterImageCompress.compressAndGetFile(
+            imagePath,
+            target,
+            format: CompressFormat.jpeg,
+            quality: 85,
+          );
+          image = result?.path;
+        }
+        // ignore: empty_catches
+      } catch (e) {}
+    }
+    final imageMessageInfo = await _messageService.createImageMessage(
+      imageName: imageName,
+      imagePath: image ?? imagePath,
+      inputElement: inputElement,
+    );
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = imageMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        imageMessageInfo.id,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        messageInfo: messageInfoWithSender,
+        id: imageMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          imageMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendVideoMessage({
+    String? videoPath,
+    int? duration,
+    String? snapshotPath,
+    required String convID,
+    required ConvType convType,
+    dynamic inputElement,
+  }) async {
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final videoMessageInfo = await _messageService.createVideoMessage(
+      videoPath: videoPath,
+      type: videoPath != null
+          ? videoPath.split(".")[videoPath.split(".").length - 1]
+          : 'mp4',
+      duration: duration,
+      inputElement: inputElement,
+      snapshotPath: snapshotPath,
+    );
+    final messageInfo = videoMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        videoMessageInfo.id,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        messageInfo: messageInfoWithSender,
+        id: videoMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          videoMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendFileMessage({
+    String? filePath,
+    String? fileName,
+    int? size,
+    dynamic inputElement,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    if (await tools.hasZeroSize(filePath ?? "")) {
+      final CoreServicesImpl _coreServices = serviceLocator<CoreServicesImpl>();
+      _coreServices.callOnCallback(
+        ImUikitCallback(
+          type: CallbackType.info,
+          infoRecommendText: "不支持 0KB 文件的传输",
+          infoCode: 6660417,
+        ),
+      );
+      return null;
+    }
+    final fileMessageInfo = await _messageService.createFileMessage(
+      inputElement: inputElement,
+      fileName: fileName ?? filePath?.split('/').last ?? "",
+      filePath: filePath,
+    );
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = fileMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        fileMessageInfo.id,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      messageInfoWithSender.fileElem!.fileSize = size;
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        messageInfo: messageInfoWithSender,
+        id: fileMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          fileMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendLocationMessage({
+    required String desc,
+    required double longitude,
+    required double latitude,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final locationMessageInfo = await _messageService.createLocationMessage(
+      desc: desc,
+      longitude: longitude,
+      latitude: latitude,
+    );
+    final messageInfo = locationMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        locationMessageInfo.id,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+      return _sendMessage(
+        convID: convID,
+        id: locationMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          locationMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  /// 逐条转发
+  sendForwardMessage({required List<ImConversation> conversationList}) async {
+    final selectedMessages = getSelectedMessageList();
+    for (var conversation in conversationList) {
+      final convID = conversation.groupID ?? conversation.userID ?? "";
+      final convType = conversation.type;
+      List<ImMessage> currentHistoryMsgList =
+          globalModel.messageListMap[conversationID] ?? [];
+      for (var message in selectedMessages) {
+        final forwardMessageInfo = await _messageService.createForwardMessage(
+          msgID: message.msgID!,
+        );
+        final messageInfo = forwardMessageInfo!.messageInfo;
+        if (messageInfo != null) {
+          tools.setUserInfoForMessage(messageInfo, forwardMessageInfo.id);
+          messageInfo.status = MessageStatus.sending.value;
+          addSendingMessageID(messageInfo.id);
+          // 如果转发的会话是当前会话，则直接添加到当前会话的消息列表中
+          if (convID == conversationID) {
+            if (globalModel.getMessageListPosition(convID) !=
+                HistoryMessagePosition.notShowLatest) {
+              currentHistoryMsgList = [messageInfo, ...currentHistoryMsgList];
+              globalModel.setMessageList(conversationID, currentHistoryMsgList);
+              _notify();
+            }
+          }
+          await Future.delayed(Duration(milliseconds: 100), () {
+            _sendMessage(
+              id: forwardMessageInfo.id!,
+              convID: convID,
+              convType: convType == 1 ? ConvType.c2c : ConvType.group,
+              offlinePushInfo: tools.buildMessagePushInfo(
+                forwardMessageInfo.messageInfo!,
+                convID,
+                convType == 1 ? ConvType.c2c : ConvType.group,
+              ),
+            );
+          });
+        }
+      }
+    }
+  }
+
+  /// 合并转发
+  Future<ImValueCallback<ImMessage>?> sendMergerMessage({
+    required List<ImConversation> conversationList,
+    required String title,
+    required List<String> abstractList,
+    required BuildContext context,
+  }) async {
+    final List<String> msgIDList = getSelectedMessageList()
+        .map((e) => e.msgID ?? "")
+        .where((element) => element != "")
+        .toList();
+    for (var conversation in conversationList) {
+      final convID = conversation.groupID ?? conversation.userID ?? "";
+      final convType = conversation.type;
+      List<ImMessage> currentHistoryMsgList =
+          globalModel.messageListMap[conversationID] ?? [];
+      final mergerMessageInfo = await _messageService.createMergerMessage(
+        msgIDList: msgIDList,
+        title: title,
+        abstractList: abstractList,
+        compatibleText: TIM_t("该版本不支持此消息"),
+      );
+      final messageInfo = mergerMessageInfo!.messageInfo;
+      if (messageInfo != null) {
+        tools.setUserInfoForMessage(messageInfo, mergerMessageInfo.id);
+        messageInfo.status = MessageStatus.sending.value;
+        addSendingMessageID(messageInfo.id);
+        // 如果转发的会话是当前会话，则直接添加到当前会话的消息列表中
+        if (convID == conversationID) {
+          if (globalModel.getMessageListPosition(convID) !=
+              HistoryMessagePosition.notShowLatest) {
+            currentHistoryMsgList = [messageInfo, ...currentHistoryMsgList];
+            globalModel.setMessageList(conversationID, currentHistoryMsgList);
+            _notify();
+          }
+        }
+        _sendMessage(
+          id: mergerMessageInfo.id!,
+          convID: convID,
+          convType: convType == 1 ? ConvType.c2c : ConvType.group,
+          offlinePushInfo: tools.buildMessagePushInfo(
+            mergerMessageInfo.messageInfo!,
+            convID,
+            convType == 1 ? ConvType.c2c : ConvType.group,
+          ),
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?> reSendFailMessage({
+    required ImMessage message,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    if (currentHistoryMsgList.isEmpty) {
+      return null;
+    }
+
+    currentHistoryMsgList.removeWhere(
+      (element) => element.msgID == message.msgID,
+    );
+    message.status = MessageStatus.sending.value;
+    addSendingMessageID(message.msgID);
+    globalModel.setMessageList(convID, currentHistoryMsgList);
+    if (globalModel.getMessageListPosition(conversationID) !=
+        HistoryMessagePosition.notShowLatest) {
+      currentHistoryMsgList = [message, ...currentHistoryMsgList];
+      globalModel.setMessageList(conversationID, currentHistoryMsgList);
+      _notify();
+    }
+
+    // 重发该消息
+    final res = await _messageService.reSendMessage(
+      msgID: message.msgID ?? "",
+      onlineUserOnly: false,
+    );
+    removeSendingMessageID(message.msgID ?? "");
+    if (globalModel.getMessageListPosition(conversationID) !=
+        HistoryMessagePosition.notShowLatest) {
+      globalModel.updateMessage(
+        res,
+        convID,
+        message.msgID!,
+        convType,
+        groupType,
+        setInputField,
+      );
+    }
+
+    if (lifeCycle?.messageDidSend != null) {
+      lifeCycle!.messageDidSend(res);
+    }
+    return res;
+  }
+
+  Future<ImValueCallback<ImMessage>?> sendTextMessage({
+    required String text,
+    required String convID,
+    required ConvType convType,
+  }) async {
+    if (text.isEmpty) {
+      return null;
+    }
+    final textMessageInfo = await _messageService.createTextMessage(text: text);
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    final messageInfo = textMessageInfo!.messageInfo;
+    if (messageInfo != null) {
+      final messageInfoWithSender = tools.setUserInfoForMessage(
+        messageInfo,
+        textMessageInfo.id!,
+      );
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+        _notify();
+      }
+
+      return _sendMessage(
+        convID: convID,
+        id: textMessageInfo.id as String,
+        convType: convType,
+        offlinePushInfo: tools.buildMessagePushInfo(
+          textMessageInfo.messageInfo!,
+          convID,
+          convType,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<ImValueCallback<ImMessage>?>? sendMessageFromController({
+    required ImMessage? messageInfo,
+
+    /// Offline push info
+    OfflinePushInfo? offlinePushInfo,
+    MessagePriority priority = MessagePriority.normal,
+    bool? onlineUserOnly,
+    bool? isExcludedFromUnreadCount,
+    bool? needReadReceipt,
+    String? cloudCustomData,
+    String? localCustomData,
+  }) {
+    List<ImMessage> currentHistoryMsgList = getOriginMessageList();
+    if (messageInfo != null) {
+      final messageInfoWithSender = messageInfo.sender == null
+          ? tools.setUserInfoForMessage(messageInfo, messageInfo.id!)
+          : messageInfo;
+      messageInfoWithSender.status = MessageStatus.sending.value;
+      addSendingMessageID(messageInfo.id);
+      if (globalModel.getMessageListPosition(conversationID) !=
+          HistoryMessagePosition.notShowLatest) {
+        currentHistoryMsgList = [
+          messageInfoWithSender,
+          ...currentHistoryMsgList,
+        ];
+        globalModel.setMessageList(conversationID, currentHistoryMsgList);
+      }
+
+      return _sendMessage(
+        priority: priority,
+        onlineUserOnly: onlineUserOnly,
+        isExcludedFromUnreadCount: isExcludedFromUnreadCount,
+        needReadReceipt: needReadReceipt,
+        cloudCustomData: cloudCustomData,
+        localCustomData: localCustomData,
+        convID: conversationID,
+        id: messageInfo.id as String,
+        convType: conversationType ?? ConvType.c2c,
+        offlinePushInfo:
+            offlinePushInfo ??
+            tools.buildMessagePushInfo(
+              messageInfo,
+              conversationID,
+              conversationType ?? ConvType.c2c,
+            ),
+        isExcludedFromContentModeration:
+            messageInfo.isExcludedFromContentModeration,
+      );
+    }
+    return null;
+  }
+
+  deleteMsg(String msgID, {String? id, Object? webMessageInstance}) async {
+    if (lifeCycle?.shouldDeleteMessage != null &&
+        await lifeCycle!.shouldDeleteMessage(msgID) == false) {
+      return;
+    }
+    final messageList = getOriginMessageList();
+    final res = await _messageService.deleteMessages(
+      msgIDs: [msgID],
+      webMessageInstanceList: [webMessageInstance],
+    );
+    if (res.code == 0) {
+      messageList.removeWhere((element) {
+        return element.msgID == msgID || (id != null && element.id == id);
+      });
+    }
+    globalModel.setMessageList(conversationID, messageList);
+  }
+
+  clearHistory() async {
+    if (lifeCycle?.shouldClearHistoricalMessageList != null &&
+        await lifeCycle!.shouldClearHistoricalMessageList(conversationID) ==
+            false) {
+      return;
+    }
+    globalModel.setMessageList(conversationID, []);
+  }
+
+  Future<Object?> revokeMsg(
+    String msgID,
+    bool isAdmin, [
+    Object? webMessageInstance,
+  ]) async {
+    if (chatConfig.isGroupAdminRecallEnabled) {
+      final ImMessage? message = globalModel.messageListMap[conversationID]
+          ?.firstWhere((element) => element.msgID == msgID);
+      if (message != null) {
+        if (PlatformUtils().isWeb) {
+          final decodedMessage = jsonDecode(message.messageFromWeb!);
+          decodedMessage["cloudCustomData"] = jsonEncode({
+            "isRevoke": true,
+            "revokeByAdmin": isAdmin,
+          });
+          message.messageFromWeb = jsonEncode(decodedMessage);
+        } else {
+          message.cloudCustomData = jsonEncode({
+            "isRevoke": true,
+            "revokeByAdmin": isAdmin,
+          });
+        }
+        return await modifyMessage(message: message);
+      }
+    }
+
+    final res = await _messageService.revokeMessage(
+      msgID: msgID,
+      webMessageInstance: webMessageInstance,
+    );
+    if (res.code == 0) {
+      globalModel.onMessageRevoked(msgID, conversationID);
+    }
+    return res;
+  }
+
+  setMessageItemChecked(ImMessage message, bool isChecked) {
+    if (message.msgID != null) {
+      _selectedPositions[message.msgID!] = isChecked;
+    }
+
+    _notify();
+  }
+
+  deleteSelectedMsg() async {
+    List<ImMessage> messageList = getOriginMessageList();
+    final msgIDs = getSelectedMessageIDList();
+    final webMessageInstanceList = getSelectedMessageIDList();
+
+    final res = await _messageService.deleteMessages(
+      msgIDs: msgIDs,
+      webMessageInstanceList: webMessageInstanceList,
+    );
+    if (res.code == 0) {
+      for (var msgID in msgIDs) {
+        messageList.removeWhere((element) => element.msgID == msgID);
+      }
+      globalModel.setMessageList(
+        conversationID,
+        messageList,
+        isDeleteMsg: true,
+      );
+    }
+  }
+
+  updateMultiSelectStatus(bool isSelect) {
+    _isMultiSelect = isSelect;
+    if (!isSelect) {
+      _selectedPositions.clear();
+    }
+    _notify();
+  }
+
+  Future<ImValueCallback<ImGroupMessageReadMemberList>>
+  getGroupMessageReadMemberList(
+    String messageID,
+    GetGroupMessageReadMemberListFilter fileter,
+    int nextSeq,
+  ) async {
+    final res = await _messageService.getGroupMessageReadMemberList(
+      nextSeq: nextSeq,
+      messageID: messageID,
+      filter: fileter,
+    );
+    return res;
+  }
+
+  Future<List<ImMessage>?> downloadMergerMessage(String msgID) async {
+    await _messageService.getHistoryMessageList(
+      count: 100,
+      getType: HistoryMsgGetType.cloudOlder,
+      userID: conversationType == ConvType.c2c ? conversationID : null,
+      groupID: conversationType == ConvType.group ? conversationID : null,
+    );
+    return _messageService.downloadMergerMessage(msgID: msgID);
+  }
+
+  Future<ImMessage?> findMessage(String msgID) async {
+    List<ImMessage> messageList = getOriginMessageList();
+    final repliedMessage = messageList
+        .where((element) => element.msgID == msgID)
+        .toList();
+    if (repliedMessage.isNotEmpty) {
+      return repliedMessage.first;
+    }
+    final message = await _messageService.findMessages(messageIDList: [msgID]);
+    if (message != null && message.isNotEmpty) {
+      return message.first;
+    }
+    return null;
+  }
+
+  showLatestUnread() {
+    globalModel.unreadCountForTongue = 0;
+    markMessageAsRead();
+    globalModel.setMessageListPosition(
+      conversationID,
+      HistoryMessagePosition.bottom,
+    );
+  }
+
+  // 添加发送中的消息的 id 或者 msgID(id 不存在时使用 msgID)
+  void addSendingMessageID(String? id) {
+    if (id?.isNotEmpty == true) {
+      _sendingMessageIDMap[id!] = false;
+    }
+  }
+
+  // 移除发送中的消息的 id 或者 msgID(id 不存在时使用 msgID)
+  void removeSendingMessageID(String id) {
+    _sendingMessageIDMap.remove(id);
+  }
+
+  // 是否已经延迟渲染
+  bool? hasDelayedRenderSendingStatus(String id) {
+    if (_sendingMessageIDMap.containsKey(id)) {
+      return _sendingMessageIDMap[id];
+    }
+
+    return true;
+  }
+
+  // 设置已经延迟渲染过的消息
+  void setDelayedRenderSendingStatus(String id) {
+    if (_sendingMessageIDMap.containsKey(id)) {
+      _sendingMessageIDMap[id] = true;
+    }
+  }
+
+  bool isVoteMessage(ImMessage message) {
+    bool isVote = false;
+    ImCustomElem? custom = message.customElem;
+
+    if (custom != null) {
+      String? data = custom.data;
+      if (data != null && data.isNotEmpty) {
+        try {
+          Map<String, dynamic> mapData = json.decode(data);
+          if (mapData["businessID"] == "group_poll") {
+            isVote = true;
+          }
+        } catch (err) {
+          // err
+        }
+      }
+    }
+    return isVote;
+  }
+
+  @override
+  void dispose() {
+    markMessageAsRead();
+    globalModel.unreadCountForTongue = 0;
+    globalModel.clearCurrentConversation();
+    _isInit = false;
+    super.dispose();
+  }
+}

@@ -1,0 +1,119 @@
+import 'package:azlistview_all_platforms/azlistview_all_platforms.dart';
+import 'package:flutter/material.dart';
+import 'package:im_uikit_plugin/base_widgets/im_uikit_base.dart';
+import 'package:im_uikit_plugin/base_widgets/im_uikit_state.dart';
+import 'package:im_uikit_plugin/data_services/services_locatar.dart';
+import 'package:im_uikit_plugin/theme/ui_theme_view_model.dart';
+import 'package:im_uikit_plugin/ui/utils/screen_utils.dart';
+import 'package:provider/provider.dart';
+
+class AZListViewContainer extends StatefulWidget {
+  final List<ISuspensionBeanImpl>? memberList;
+  final Widget Function(BuildContext context, int index) itemBuilder;
+  final Widget Function(BuildContext context, int index)? susItemBuilder;
+  final bool isShowIndexBar;
+
+  const AZListViewContainer({
+    super.key,
+    required this.memberList,
+    required this.itemBuilder,
+    this.isShowIndexBar = true,
+    this.susItemBuilder,
+  });
+
+  @override
+  State<StatefulWidget> createState() => _AZListViewContainerState();
+}
+
+class _AZListViewContainerState extends ImUikitState<AZListViewContainer> {
+  List<ISuspensionBeanImpl>? _list;
+
+  addShowSuspension(List<ISuspensionBeanImpl> curList) {
+    for (int i = 0; i < curList.length; i++) {
+      if (i == 0 || curList[i].tagIndex != curList[i - 1].tagIndex) {
+        curList[i].isShowSuspension = true;
+      }
+    }
+    return curList;
+  }
+
+  static Widget getSusItem(
+    BuildContext context,
+    String tag, {
+    double susHeight = 40,
+  }) {
+    final theme = Provider.of<UiThemeViewModel>(context).theme;
+    return Container(
+      height: susHeight,
+      width: MediaQuery.of(context).size.width,
+      padding: const EdgeInsets.only(left: 16.0),
+      color: theme.weakDividerColor,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        tag,
+        softWrap: true,
+        style: TextStyle(fontSize: 14.0, color: theme.weakTextColor),
+      ),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    setState(() {
+      _list = addShowSuspension(widget.memberList!);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant AZListViewContainer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    setState(() {
+      _list = addShowSuspension(widget.memberList!);
+    });
+  }
+
+  @override
+  Widget uiBuild(BuildContext context, UikitBuildValue value) {
+    final isDesktopScreen =
+        UikitScreenUtils.getFormFactor(context) == DeviceType.Desktop;
+    return ChangeNotifierProvider.value(
+      value: serviceLocator<UiThemeViewModel>(),
+      child: Consumer<UiThemeViewModel>(
+        builder: (context, UiTheme, child) => AzListView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          data: _list!,
+          itemCount: _list!.length,
+          itemBuilder: widget.itemBuilder,
+          indexBarData: (!isDesktopScreen && widget.isShowIndexBar)
+              ? SuspensionUtil.getTagIndexList(
+                  _list!,
+                ).where((element) => element != "@").toList()
+              : [],
+          susItemBuilder: (BuildContext context, int index) {
+            if (widget.susItemBuilder != null) {
+              return widget.susItemBuilder!(context, index);
+            }
+            ISuspensionBeanImpl model = _list![index];
+            if (model.getSuspensionTag() == "@") {
+              return Container();
+            }
+            return getSusItem(context, model.getSuspensionTag());
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class ISuspensionBeanImpl<T> extends ISuspensionBean {
+  String tagIndex;
+  T memberInfo;
+
+  ISuspensionBeanImpl({required this.tagIndex, required this.memberInfo});
+
+  @override
+  String getSuspensionTag() => tagIndex;
+}
