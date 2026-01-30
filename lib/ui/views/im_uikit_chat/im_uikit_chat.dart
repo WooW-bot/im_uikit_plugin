@@ -141,7 +141,7 @@ class ImUikitChat extends StatefulWidget {
   /// The configuration for the whole `ImUikitChat` widget.
   final ImUikitChatConfig? config;
 
-  /// The callback for jumping to the page for `TIMUIKitGroupApplicationList`
+  /// The callback for jumping to the page for `ImUikitGroupApplicationList`
   /// or other pages to deal with enter group application for group administrator manually,
   /// in the case of [public group].
   /// The parameter here is `String groupID`

@@ -17,7 +17,7 @@ import 'package:provider/provider.dart';
 typedef GroupItemBuilder =
     Widget Function(BuildContext context, ImGroupInfo groupInfo);
 
-class TIMUIKitGroup extends StatefulWidget {
+class ImUikitGroup extends StatefulWidget {
   final void Function(ImGroupInfo groupInfo, ImConversation conversation)?
   onTapItem;
   final Widget Function(BuildContext context)? emptyBuilder;
@@ -26,7 +26,7 @@ class TIMUIKitGroup extends StatefulWidget {
   /// the filter for group conversation
   final bool Function(ImGroupInfo? groupInfo)? groupCollector;
 
-  const TIMUIKitGroup({
+  const ImUikitGroup({
     super.key,
     this.onTapItem,
     this.emptyBuilder,
@@ -35,10 +35,10 @@ class TIMUIKitGroup extends StatefulWidget {
   });
 
   @override
-  State<StatefulWidget> createState() => _TIMUIKitGroupState();
+  State<StatefulWidget> createState() => _ImUikitGroupState();
 }
 
-class _TIMUIKitGroupState extends ImUikitState<TIMUIKitGroup> {
+class _ImUikitGroupState extends ImUikitState<ImUikitGroup> {
   final UiFriendshipViewModel _friendshipViewModel =
       serviceLocator<UiFriendshipViewModel>();
   final UiGroupListenerModel _groupListenerModel =

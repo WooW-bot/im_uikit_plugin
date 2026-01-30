@@ -67,7 +67,7 @@ class ImUikitConversation extends StatefulWidget {
   /// usually shows the summary of the last message
   final LastMessageBuilder? lastMessageBuilder;
 
-  /// The life cycle hooks for `TIMUIKitConversation`
+  /// The life cycle hooks for `ImUikitConversation`
   final ConversationLifeCycle? lifeCycle;
 
   /// Control if shows the online status for each user on its avatar.

@@ -24,7 +24,7 @@ typedef GroupProfileBuilder =
       List<ImGroupMemberFullInfo?> groupMemberList,
     );
 
-class TIMUIKitGroupProfile extends StatefulWidget {
+class ImUikitGroupProfile extends StatefulWidget {
   /// Group ID
   final String groupID;
   final Color? backGroundColor;
@@ -74,7 +74,7 @@ class TIMUIKitGroupProfile extends StatefulWidget {
   )?
   onClickUser;
 
-  const TIMUIKitGroupProfile({
+  const ImUikitGroupProfile({
     super.key,
     required this.groupID,
     this.backGroundColor,
@@ -94,10 +94,10 @@ class TIMUIKitGroupProfile extends StatefulWidget {
   });
 
   @override
-  State<StatefulWidget> createState() => _TIMUIKitGroupProfileState();
+  State<StatefulWidget> createState() => _ImUikitGroupProfileState();
 }
 
-class _TIMUIKitGroupProfileState extends ImUikitState<TIMUIKitGroupProfile> {
+class _ImUikitGroupProfileState extends ImUikitState<ImUikitGroupProfile> {
   bool isSingleUse = false;
   final model = UiGroupProfileModel();
   final UiGroupListenerModel groupListenerModel =
@@ -116,7 +116,7 @@ class _TIMUIKitGroupProfileState extends ImUikitState<TIMUIKitGroupProfile> {
   }
 
   @override
-  void didUpdateWidget(covariant TIMUIKitGroupProfile oldWidget) {
+  void didUpdateWidget(covariant ImUikitGroupProfile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.groupID != widget.groupID) {
       model.loadData(widget.groupID);

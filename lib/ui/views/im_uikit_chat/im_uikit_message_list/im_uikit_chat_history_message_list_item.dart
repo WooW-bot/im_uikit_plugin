@@ -19,7 +19,7 @@ import 'package:im_uikit_plugin/theme/color.dart';
 import 'package:im_uikit_plugin/theme/ui_theme.dart';
 import 'package:im_uikit_plugin/theme/ui_theme_view_model.dart';
 import 'package:im_uikit_plugin/ui/constants/history_message_constant.dart';
-import 'package:im_uikit_plugin/ui/theme/tim_uikit_message_theme.dart';
+import 'package:im_uikit_plugin/ui/theme/im_uikit_message_theme.dart';
 import 'package:im_uikit_plugin/ui/utils/common_utils.dart';
 import 'package:im_uikit_plugin/ui/utils/message.dart';
 import 'package:im_uikit_plugin/ui/utils/platform.dart';

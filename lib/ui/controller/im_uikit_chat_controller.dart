@@ -44,7 +44,7 @@ class ImUikitChatController {
   dispose() {}
 
   /// Clear the history of current conversation;
-  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `TIMUIKitChat`.
+  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `ImUikitChat`.
   clearHistory([String? convID]) {
     if (convID != null) {
       return globalChatModel.setMessageList(convID, []);
@@ -72,7 +72,7 @@ class ImUikitChatController {
   }
 
   /// Update single message at UI model
-  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `TIMUIKitChat`.
+  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `ImUikitChat`.
   Future<void> updateMessage({
     /// The ID of the target conversation
     String? convID,
@@ -95,12 +95,12 @@ class ImUikitChatController {
     return;
   }
 
-  /// Sends a message to the specified conversation, or to the current conversation specified on `TIMUIKitChat`.
-  /// You must provide `convType` and either `userID` or `groupID`, only if you use `TIMUIKitChat` without specifying a `ImUikitChatController`, you must provide these parameters.
+  /// Sends a message to the specified conversation, or to the current conversation specified on `ImUikitChat`.
+  /// You must provide `convType` and either `userID` or `groupID`, only if you use `ImUikitChat` without specifying a `ImUikitChatController`, you must provide these parameters.
   Future<ImValueCallback<ImMessage>?>? sendMessage({
     required ImMessage? messageInfo,
 
-    /// The type of the target conversation: either ConvType.group or ConvType.c2c. Required if using `TIMUIKitChat` without specifying a `ImUikitChatController`.
+    /// The type of the target conversation: either ConvType.group or ConvType.c2c. Required if using `ImUikitChat` without specifying a `ImUikitChatController`.
     ConvType? convType,
 
     /// The user ID of the target one-to-one conversation. Required if convType is ConvType.c2c.
@@ -116,7 +116,7 @@ class ImUikitChatController {
     OfflinePushInfo? offlinePushInfo,
 
     /// Whether automatically scrolling to the bottom of the message list after sending a message.
-    /// This field solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+    /// This field solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
     bool isNavigateToMessageListBottom = true,
 
     /// Message priorities. This field is valid only for group chat messages.
@@ -171,7 +171,7 @@ class ImUikitChatController {
         offlinePushInfo: offlinePushInfo,
       );
     } else if (model != null) {
-      /// Sends a message to the current conversation specified on `TIMUIKitChat`. 发送到 `TIMUIKitChat` 中指定的当前对话。
+      /// Sends a message to the current conversation specified on `ImUikitChat`. 发送到 `ImUikitChat` 中指定的当前对话。
       if (isNavigateToMessageListBottom && scrollController != null) {
         try {
           scrollController?.animateTo(
@@ -195,13 +195,13 @@ class ImUikitChatController {
     return null;
   }
 
-  /// Sends a message, replying to another message, to the specified conversation, or to the current conversation specified on `TIMUIKitChat`.
-  /// You must provide `convType` and either `userID` or `groupID`, only if you use `TIMUIKitChat` without specifying a `ImUikitChatController`, you must provide these parameters.
+  /// Sends a message, replying to another message, to the specified conversation, or to the current conversation specified on `ImUikitChat`.
+  /// You must provide `convType` and either `userID` or `groupID`, only if you use `ImUikitChat` without specifying a `ImUikitChatController`, you must provide these parameters.
   Future<ImValueCallback<ImMessage>?>? sendReplyMessage({
     required String messageText,
     required ImMessage messageBeenReplied,
 
-    /// The type of the target conversation: either ConvType.group or ConvType.c2c. Required if using `TIMUIKitChat` without specifying a `ImUikitChatController`.
+    /// The type of the target conversation: either ConvType.group or ConvType.c2c. Required if using `ImUikitChat` without specifying a `ImUikitChatController`.
     ConvType? convType,
 
     /// The user ID of the target one-to-one conversation. Required if convType is ConvType.c2c.
@@ -217,7 +217,7 @@ class ImUikitChatController {
     OfflinePushInfo? offlinePushInfo,
 
     /// Whether automatically scrolling to the bottom of the message list after sending a message.
-    /// This field solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+    /// This field solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
     bool isNavigateToMessageListBottom = true,
 
     /// Message priorities. This field is valid only for group chat messages.
@@ -268,7 +268,7 @@ class ImUikitChatController {
         offlinePushInfo: offlinePushInfo,
       );
     } else if (model != null) {
-      /// Sends a message to the current conversation specified on `TIMUIKitChat`. 发送到 `TIMUIKitChat` 中指定的当前对话。
+      /// Sends a message to the current conversation specified on `ImUikitChat`. 发送到 `ImUikitChat` 中指定的当前对话。
       if (isNavigateToMessageListBottom && scrollController != null) {
         scrollController?.animateTo(
           scrollController!.position.minScrollExtent,
@@ -294,13 +294,13 @@ class ImUikitChatController {
   }
 
   /// Send forward message;
-  /// This function solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+  /// This function solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
   sendForwardMessage({required List<ImConversation> conversationList}) async {
     model?.sendForwardMessage(conversationList: conversationList);
   }
 
   /// Send merger message;
-  /// This method needs use with TIMUIKitChat directly or model been initialized.
+  /// This method needs use with ImUikitChat directly or model been initialized.
   Future<ImValueCallback<ImMessage>?> sendMergerMessage({
     required List<ImConversation> conversationList,
     required String title,
@@ -316,7 +316,7 @@ class ImUikitChatController {
   }
 
   /// Set local custom data; returns the bool shows if succeed.
-  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `TIMUIKitChat`.
+  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `ImUikitChat`.
   Future<bool> setLocalCustomData(
     String msgID,
     String localCustomData, [
@@ -334,7 +334,7 @@ class ImUikitChatController {
   }
 
   /// Set local custom int; returns the bool shows if succeed.
-  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `TIMUIKitChat`.
+  /// Please provide `convID`, if you use `ImUikitChatController` without specifying to a `ImUikitChat`.
   Future<bool> setLocalCustomInt(
     String msgID,
     int localCustomInt, [
@@ -357,13 +357,13 @@ class ImUikitChatController {
   }
 
   /// Hide all bottom panels, including the sticker panel and the additional functions panel, on mobile devices.
-  /// This function solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+  /// This function solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
   void hideAllBottomPanelOnMobile() {
     textFieldController?.hideAllPanel();
   }
 
   /// Mention or @ other members in a group manually.
-  /// This function solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+  /// This function solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
   void mentionOtherMemberInGroup({
     required String showNameInMessage,
     required String userID,
@@ -372,7 +372,7 @@ class ImUikitChatController {
   }
 
   /// Set the content within the message input text field.
-  /// This function solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+  /// This function solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
   void setInputTextField(String text) {
     textFieldController?.setTextField(text);
   }
@@ -384,7 +384,7 @@ class ImUikitChatController {
   /// is contained within the userID, nickName, or friendRemark properties of each group member.
   ///
   /// [keyword] (optional) - The keyword to filter the group members. If not provided, the entire list of group members is returned.
-  /// This function solely works when `ImUikitChatController` is specified for use within a `TIMUIKitChat`.
+  /// This function solely works when `ImUikitChatController` is specified for use within a `ImUikitChat`.
   List<ImGroupMemberFullInfo> getGroupMemberList({String? keyword}) {
     final List<ImGroupMemberFullInfo> memberList =
         (model?.groupMemberList ?? [])
